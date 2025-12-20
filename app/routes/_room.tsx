@@ -2,7 +2,7 @@ import type { LoaderFunctionArgs } from '@remix-run/cloudflare'
 import { json } from '@remix-run/cloudflare'
 import { Outlet, useLoaderData, useParams } from '@remix-run/react'
 import { useObservableAsValue, useValueAsObservable } from 'partytracks/react'
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { of } from 'rxjs'
 import invariant from 'tiny-invariant'
 import { EnsureOnline } from '~/components/EnsureOnline'
@@ -117,8 +117,46 @@ function Room({ room, userMedia }: RoomProps) {
 	const [joined, setJoined] = useState(false)
 	const [dataSaverMode, setDataSaverMode] = useState(false)
 	const [audioOnlyMode, setAudioOnlyMode] = useState(false)
+	const [retryKey, setRetryKey] = useState(0)
 	const { roomName } = useParams()
 	invariant(roomName)
+
+	// Track server version to detect deployments
+	const initialServerVersion = useRef<string | undefined>(undefined)
+
+	useEffect(() => {
+		const currentVersion = room.roomState.serverVersion
+
+		// Record initial version on first roomState
+		if (initialServerVersion.current === undefined && currentVersion) {
+			initialServerVersion.current = currentVersion
+			return
+		}
+
+		// If version changed after initial connection, server was redeployed
+		if (
+			initialServerVersion.current &&
+			currentVersion &&
+			initialServerVersion.current !== currentVersion
+		) {
+			console.log('Server version changed - recreating PartyTracks', {
+				old: initialServerVersion.current,
+				new: currentVersion,
+			})
+			initialServerVersion.current = currentVersion
+			setRetryKey((prev) => prev + 1)
+		}
+	}, [room.roomState.serverVersion])
+
+	const { otherUsers: users, identity } = room
+
+	const layoutMode = useMemo<'grid' | 'presentation'>(() => {
+		if (audioOnlyMode) return 'grid'
+		const hasScreenshare =
+			users.some((u) => u.tracks.screenShareEnabled) ||
+			Boolean(identity?.tracks.screenShareEnabled)
+		return hasScreenshare ? 'presentation' : 'grid'
+	}, [users, identity?.tracks.screenShareEnabled, audioOnlyMode])
 
 	const {
 		userDirectoryUrl,
@@ -139,11 +177,14 @@ function Room({ room, userMedia }: RoomProps) {
 	invariant(room.roomState.meetingId, 'Meeting ID cannot be missing')
 	params.set('correlationId', room.roomState.meetingId)
 
-	const { partyTracks, iceConnectionState } = usePeerConnection({
-		maxApiHistory,
-		apiExtraParams: params.toString(),
-		iceServers,
-	})
+	const { partyTracks, iceConnectionState } = usePeerConnection(
+		{
+			maxApiHistory,
+			apiExtraParams: params.toString(),
+			iceServers,
+		},
+		retryKey
+	)
 	const roomHistory = useRoomHistory(partyTracks, room)
 
 	const scaleResolutionDownBy = useMemo(() => {
@@ -211,7 +252,15 @@ function Room({ room, userMedia }: RoomProps) {
 	const [pinnedTileIds, setPinnedTileIds] = useState<string[]>([])
 	const [showDebugInfo, setShowDebugInfo] = useState(mode !== 'production')
 
-	const { e2eeSafetyNumber, onJoin } = useE2EE({
+	const {
+		e2eeSafetyNumber,
+		onJoin,
+		e2eeJoinState,
+		// ADDITIONS: Get recovery state from useE2EE hook
+		e2eeStatus,
+		recoveryAttempts,
+		resetE2EESession,
+	} = useE2EE({
 		enabled: e2eeEnabled,
 		room,
 		partyTracks,
@@ -220,6 +269,7 @@ function Room({ room, userMedia }: RoomProps) {
 	const context: RoomContextType = {
 		joined,
 		setJoined,
+		layoutMode,
 		pinnedTileIds,
 		setPinnedTileIds,
 		showDebugInfo,
@@ -236,6 +286,11 @@ function Room({ room, userMedia }: RoomProps) {
 		roomHistory,
 		e2eeSafetyNumber,
 		e2eeOnJoin: onJoin,
+		e2eeJoinState,
+		// ADDITIONS: Pass E2EE recovery state to components
+		e2eeStatus,
+		e2eeRecoveryAttempts: recoveryAttempts,
+		resetE2EESession,
 		iceConnectionState,
 		room,
 		simulcastEnabled,
@@ -244,6 +299,7 @@ function Room({ room, userMedia }: RoomProps) {
 			audio: trackObjectToString(pushedAudioTrack),
 			screenshare: trackObjectToString(pushedScreenSharingTrack),
 		},
+		retryConnection: () => setRetryKey((prev) => prev + 1),
 	}
 
 	return <Outlet context={context} />

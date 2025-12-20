@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useTranslation } from 'react-i18next'
 import { Button } from './Button'
 
 export interface EnsurePermissionsProps {
@@ -19,6 +20,7 @@ async function getExistingPermissionState(): Promise<PermissionState> {
 }
 
 export function EnsurePermissions(props: EnsurePermissionsProps) {
+	const { t } = useTranslation(['components', 'common'])
 	const [permissionState, setPermissionState] =
 		useState<PermissionState | null>(null)
 
@@ -39,11 +41,10 @@ export function EnsurePermissions(props: EnsurePermissionsProps) {
 		return (
 			<div className="grid items-center h-full">
 				<div className="mx-auto space-y-2 max-w-80">
-					<h1 className="text-2xl font-bold">Permission denied</h1>
-					<p>
-						You will need to go into your browser settings and manually
-						re-enable permission.
-					</p>
+					<h1 className="text-2xl font-bold">
+						{t('permissions.permissionDenied')}
+					</h1>
+					<p>{t('permissions.reEnablePermission')}</p>
 				</div>
 			</div>
 		)
@@ -53,10 +54,7 @@ export function EnsurePermissions(props: EnsurePermissionsProps) {
 		return (
 			<div className="grid items-center h-full">
 				<div className="mx-auto max-w-80">
-					<p className="mb-8">
-						In order to use Orange Meets, you will need to grant permission to
-						your camera and microphone. You will be prompted for access.
-					</p>
+					<p className="mb-8">{t('permissions.grantPermissionText')}</p>
 					<Button
 						onClick={() => {
 							navigator.mediaDevices
@@ -73,7 +71,7 @@ export function EnsurePermissions(props: EnsurePermissionsProps) {
 								})
 						}}
 					>
-						Allow access
+						{t('common:actions.allowAccess', { ns: 'common' })}
 					</Button>
 				</div>
 			</div>

@@ -12,6 +12,7 @@ import {
 	Scripts,
 	ScrollRestoration,
 	useLoaderData,
+	useLocation,
 } from '@remix-run/react'
 import { parse } from 'cookie'
 import type { FC, ReactNode } from 'react'
@@ -20,6 +21,10 @@ import { useFullscreen, useToggle } from 'react-use'
 
 import { QueryClient, QueryClientProvider } from 'react-query'
 import tailwind from '~/styles/tailwind.css'
+import { LanguageProvider } from './components/LanguageProvider'
+import { LanguageSelector } from './components/LanguageSelector'
+import type { SupportedLanguage } from './locales/types'
+import { isSiteAuthenticated } from './siteAuth.server'
 import { elementNotContainedByClickTarget } from './utils/elementNotContainedByClickTarget'
 import getUsername from './utils/getUsername.server'
 import { safeRedirect } from './utils/safeReturnUrl'
@@ -33,16 +38,50 @@ function addOneDay(date: Date): Date {
 
 export const loader = async ({ request, context }: LoaderFunctionArgs) => {
 	const url = new URL(request.url)
-	const username = await getUsername(request)
-	if (!username && url.pathname !== '/set-username') {
+
+	// Check site-wide password protection first
+	if (context.env.SITE_PASSWORD && url.pathname !== '/site-login') {
+		const isAuthenticated = await isSiteAuthenticated(request, context.env)
+		if (!isAuthenticated) {
+			const redirectUrl = new URL(url)
+			redirectUrl.pathname = '/site-login'
+			// Store only the path in return-url, not full URL
+			// Why: safeRedirect blocks absolute URLs, so return-url must be relative
+			redirectUrl.searchParams.set(
+				'return-url',
+				url.pathname + url.search + url.hash
+			)
+			// Use pathname + search to pass only the path, not full URL with scheme
+			// Why: safeRedirect blocks absolute URLs to prevent open redirects
+			throw safeRedirect(redirectUrl.pathname + redirectUrl.search)
+		}
+	}
+
+	// Then check username authentication
+	const username = await getUsername(request, context.env)
+	if (
+		!username &&
+		url.pathname !== '/set-username' &&
+		url.pathname !== '/site-login'
+	) {
 		const redirectUrl = new URL(url)
 		redirectUrl.pathname = '/set-username'
-		redirectUrl.searchParams.set('return-url', request.url)
-		throw safeRedirect(redirectUrl.toString())
+		// Store only the path in return-url, not full URL
+		// Why: safeRedirect blocks absolute URLs, so return-url must be relative
+		redirectUrl.searchParams.set(
+			'return-url',
+			url.pathname + url.search + url.hash
+		)
+		// Use pathname + search to pass only the path, not full URL with scheme
+		// Why: safeRedirect blocks absolute URLs to prevent open redirects
+		throw safeRedirect(redirectUrl.pathname + redirectUrl.search)
 	}
 
 	const defaultResponse = json({
 		userDirectoryUrl: context.env.USER_DIRECTORY_URL,
+		ENV: {
+			DEFAULT_LANGUAGE: context.env.DEFAULT_LANGUAGE || 'en',
+		},
 	})
 
 	// we only care about verifying token freshness if request was a user
@@ -68,7 +107,14 @@ export const loader = async ({ request, context }: LoaderFunctionArgs) => {
 			)
 		)
 
-		throw safeRedirect(request.url, { headers })
+		// Redirect to same path (not full URL) with cleared cookies
+		// Why: safeRedirect blocks absolute URLs to prevent open redirects
+		// Extract path + search + hash from request URL
+		const requestUrl = new URL(request.url)
+		throw safeRedirect(
+			requestUrl.pathname + requestUrl.search + requestUrl.hash,
+			{ headers }
+		)
 	}
 
 	return defaultResponse
@@ -76,7 +122,7 @@ export const loader = async ({ request, context }: LoaderFunctionArgs) => {
 
 export const meta: MetaFunction = () => [
 	{
-		title: 'Orange Meets',
+		title: 'Family Meetings',
 	},
 ]
 
@@ -107,7 +153,7 @@ export const links: LinksFunction = () => [
 	{
 		rel: 'mask-icon',
 		href: '/safari-pinned-tab.svg?v=orange-emoji',
-		color: '#faa339',
+		color: '#A47764',
 	},
 	{
 		rel: 'shortcut icon',
@@ -115,7 +161,11 @@ export const links: LinksFunction = () => [
 	},
 ]
 
-const Document: FC<{ children?: ReactNode }> = ({ children }) => {
+const Document: FC<{
+	children?: ReactNode
+	env?: { DEFAULT_LANGUAGE?: string }
+}> = ({ children, env }) => {
+	const location = useLocation()
 	const fullscreenRef = useRef<HTMLBodyElement>(null)
 	const [fullscreenEnabled, toggleFullscreen] = useToggle(false)
 	useFullscreen(fullscreenRef, fullscreenEnabled, {
@@ -124,12 +174,16 @@ const Document: FC<{ children?: ReactNode }> = ({ children }) => {
 	return (
 		// some extensions add data attributes to the html
 		// element that React complains about.
-		<html className="h-full" lang="en" suppressHydrationWarning>
+		<html
+			className="h-full"
+			lang={env?.DEFAULT_LANGUAGE || 'en'}
+			suppressHydrationWarning
+		>
 			<head>
 				<meta charSet="utf-8" />
 				<meta name="viewport" content="width=device-width, initial-scale=1" />
-				<meta name="apple-mobile-web-app-title" content="Orange Meets" />
-				<meta name="application-name" content="Orange Meets" />
+				<meta name="apple-mobile-web-app-title" content="Family Meetings" />
+				<meta name="application-name" content="Family Meetings" />
 				<meta name="msapplication-TileColor" content="#ffffff" />
 				<meta
 					name="theme-color"
@@ -162,11 +216,18 @@ const Document: FC<{ children?: ReactNode }> = ({ children }) => {
 				}}
 			>
 				{children}
+				{/* Language Selector - appears on all pages except site-login */}
+				{location.pathname !== '/site-login' && (
+					<LanguageSelector
+						defaultLanguage={env?.DEFAULT_LANGUAGE as SupportedLanguage}
+					/>
+				)}
 				<ScrollRestoration />
-				<div className="hidden" suppressHydrationWarning>
-					{/* Replaced in entry.server.ts */}
-					__CLIENT_ENV__
-				</div>
+				<script
+					dangerouslySetInnerHTML={{
+						__html: `window.ENV = ${JSON.stringify(env || { DEFAULT_LANGUAGE: 'en' })};`,
+					}}
+				/>
 				<Scripts />
 				<LiveReload />
 			</body>
@@ -176,7 +237,7 @@ const Document: FC<{ children?: ReactNode }> = ({ children }) => {
 
 export const ErrorBoundary = () => {
 	return (
-		<Document>
+		<Document env={{ DEFAULT_LANGUAGE: 'en' }}>
 			<div className="grid h-full place-items-center">
 				<p>
 					It looks like there was an error, but don't worry it has been
@@ -190,16 +251,24 @@ export const ErrorBoundary = () => {
 const queryClient = new QueryClient()
 
 export default function App() {
-	const { userDirectoryUrl } = useLoaderData<typeof loader>()
+	const { userDirectoryUrl, ENV } = useLoaderData<typeof loader>()
+
+	// Expose ENV to window for client-side access
+	if (typeof window !== 'undefined') {
+		;(window as any).ENV = ENV
+	}
+
 	return (
-		<Document>
+		<Document env={ENV}>
 			<div id="root" className="h-full bg-inherit isolate">
 				<QueryClientProvider client={queryClient}>
-					<Outlet
-						context={{
-							userDirectoryUrl,
-						}}
-					/>
+					<LanguageProvider>
+						<Outlet
+							context={{
+								userDirectoryUrl,
+							}}
+						/>
+					</LanguageProvider>
 				</QueryClientProvider>
 			</div>
 		</Document>

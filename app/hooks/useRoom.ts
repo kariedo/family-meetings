@@ -13,7 +13,6 @@ export default function useRoom({
 }) {
 	const [roomState, setRoomState] = useState<RoomState>({
 		users: [],
-		ai: { enabled: false },
 	})
 
 	const userLeftFunctionRef = useRef(() => {})

@@ -19,7 +19,7 @@ export const AudioGlow: FC<AudioGlowProps> = ({
 	return (
 		<span
 			className={cn(
-				type === 'text' ? 'orange-glow-text' : 'orange-glow-box',
+				type === 'text' ? 'mocha-glow-text' : 'mocha-glow-box',
 				'opacity-[--opacity] transition-opacity',
 				className
 			)}

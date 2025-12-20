@@ -1,5 +1,5 @@
 import type { FC, ReactNode } from 'react'
-import { useRoomContext } from '~/hooks/useRoomContext'
+import { useTranslation } from 'react-i18next'
 import { AudioInputSelector } from './AudioInputSelector'
 import { Button } from './Button'
 import {
@@ -12,7 +12,6 @@ import {
 } from './Dialog'
 import { Icon } from './Icon/Icon'
 import { Label } from './Label'
-import { Toggle } from './Toggle'
 import { Tooltip } from './Tooltip'
 import { VideoInputSelector } from './VideoInputSelector'
 
@@ -23,9 +22,10 @@ interface SettingsDialogProps {
 }
 
 export const SettingsButton = () => {
+	const { t } = useTranslation('common')
 	return (
 		<SettingsDialog>
-			<Tooltip content="Settings">
+			<Tooltip content={t('actions.settings')}>
 				<Trigger asChild>
 					<Button className="text-sm" displayType="secondary">
 						<Icon type="cog" />
@@ -41,9 +41,7 @@ export const SettingsDialog: FC<SettingsDialogProps> = ({
 	open,
 	children,
 }) => {
-	const {
-		userMedia: { blurVideo, setBlurVideo, suppressNoise, setSuppressNoise },
-	} = useRoomContext()
+	const { t } = useTranslation(['common', 'components'])
 
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
@@ -51,48 +49,24 @@ export const SettingsDialog: FC<SettingsDialogProps> = ({
 			<Portal>
 				<DialogOverlay />
 				<DialogContent>
-					<DialogTitle>Settings</DialogTitle>
+					<DialogTitle>
+						{t('common:actions.settings', { ns: 'common' })}
+					</DialogTitle>
 					<div className="grid grid-cols-1 md:grid-cols-[auto_1fr] gap-4 mt-8 items-center">
 						<Label
 							className="text-base -mb-2 md:mb-0 text-left md:text-right"
 							htmlFor="camera"
 						>
-							Camera
+							{t('common:labels.camera', { ns: 'common' })}
 						</Label>
 						<VideoInputSelector id="camera" />
 						<Label
 							className="text-base -mb-2 md:mb-0 text-left md:text-right"
 							htmlFor="mic"
 						>
-							Mic
+							{t('common:labels.mic', { ns: 'common' })}
 						</Label>
 						<AudioInputSelector id="mic" />
-						<Label
-							className="text-base -mb-2 md:mb-0 text-left md:text-right"
-							htmlFor="blurBackground"
-						>
-							Blur Background
-						</Label>
-						<div>
-							<Toggle
-								id="blurBackground"
-								checked={blurVideo}
-								onCheckedChange={setBlurVideo}
-							/>
-						</div>
-						<Label
-							className="text-base -mb-2 md:mb-0 text-left md:text-right"
-							htmlFor="suppressNoise"
-						>
-							Suppress Noise
-						</Label>
-						<div>
-							<Toggle
-								id="suppressNoise"
-								checked={suppressNoise}
-								onCheckedChange={setSuppressNoise}
-							/>
-						</div>
 					</div>
 				</DialogContent>
 			</Portal>

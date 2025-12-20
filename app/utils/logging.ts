@@ -79,6 +79,22 @@ export type LogEvent =
 			connectionId: string
 			sessionId?: string
 	  }
+	| {
+			eventName: 'onMessageError'
+			error: string
+			stack?: string
+			connectionId: string
+	  }
+	| {
+			eventName: 'registerE2eeId'
+			connectionId: string
+			e2eeId: string
+	  }
+	| {
+			eventName: 'e2eeReconnectionReset'
+			connectionId: string
+			e2eeId: string
+	  }
 
 export function log(event: LogEvent) {
 	console.log(event)

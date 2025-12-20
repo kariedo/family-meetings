@@ -1,5 +1,6 @@
 import { VisuallyHidden } from '@radix-ui/react-visually-hidden'
 import { useEffect, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { OptionalLink } from '~/components/OptionalLink'
 import Toast, { useDispatchToast } from '~/components/Toast'
 import type { User } from '~/types/Messages'
@@ -8,6 +9,7 @@ import { useRoomContext } from './useRoomContext'
 import { useUserMetadata } from './useUserMetadata'
 
 function UserJoinedOrLeftToast(props: { user: User; type: 'joined' | 'left' }) {
+	const { t } = useTranslation('components')
 	const { traceLink } = useRoomContext()
 	const { data } = useUserMetadata(props.user.name)
 	return (
@@ -24,11 +26,13 @@ function UserJoinedOrLeftToast(props: { user: User; type: 'joined' | 'left' }) {
 				>
 					{data?.displayName}
 				</OptionalLink>{' '}
-				{props.type}
+				{t(`userActions.${props.type}`)}
 			</Toast.Title>
 			<Toast.Close className="flex items-center justify-center w-5 h-5 px-1 rounded hover:bg-zinc-200 dark:hover:bg-zinc-600">
 				<span aria-hidden>×</span>
-				<VisuallyHidden>Dismiss</VisuallyHidden>
+				<VisuallyHidden>
+					{t('common:actions.dismiss', { ns: 'common' })}
+				</VisuallyHidden>
 			</Toast.Close>
 		</div>
 	)

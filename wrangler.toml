@@ -1,4 +1,4 @@
-name = "orange-meets"
+name = "familymeetings"
 # https://developers.cloudflare.com/workers/platform/compatibility-dates
 compatibility_date = "2024-10-07"
 main = "./build/index.js"
@@ -8,11 +8,12 @@ compatibility_flags = ["nodejs_compat"]
   bucket = "./public"
 
 [vars]
-CALLS_APP_ID = "YOUR_CALLS_SFU_APP_ID_HERE"
-
-# Optional vars
-# OPENAI_MODEL_ENDPOINT = ""
-
+CALLS_APP_ID = "your-calls-app-id"
+TURN_SERVICE_ID = "your-turn-service-id"
+MAX_WEBCAM_FRAMERATE=60
+MAX_WEBCAM_QUALITY_LEVEL=4096
+E2EE_ENABLED = "true"
+# DEFAULT_LANGUAGE is set in .dev.vars for local, and as a secret for production
 [[durable_objects.bindings]]
 name = "rooms"
 class_name = "ChatRoom"
@@ -22,9 +23,30 @@ class_name = "ChatRoom"
 tag = "v1" # Should be unique for each entry
 new_classes = ["ChatRoom"]
 
-# The necessary secrets are:
-# - CALLS_APP_SECRET
-# To add secret, run `echo <VALUE> | wrangler secret put <NAME>`
-
-# Optional secrets:
-# OPENAI_API_TOKEN = ""
+# =============================================================================
+# REQUIRED SECRETS (MUST be set before deployment)
+# =============================================================================
+# These secrets are CRITICAL for security and must be configured:
+#
+# 1. SESSION_SECRET - Signs user session cookies (prevents session forgery)
+#    Generate: openssl rand -base64 32
+#    Set with: echo "<secret>" | wrangler secret put SESSION_SECRET
+#
+# 2. SITE_AUTH_SECRET - Signs site authentication cookies (if SITE_PASSWORD is used)
+#    Generate: openssl rand -base64 32
+#    Set with: echo "<secret>" | wrangler secret put SITE_AUTH_SECRET
+#
+# 3. CALLS_APP_SECRET - Cloudflare Calls API secret
+#    Set with: echo "<secret>" | wrangler secret put CALLS_APP_SECRET
+#
+# Example secrets to add to .env file (DO NOT commit .env to git):
+# SESSION_SECRET=9GT/EqL2a2Mja5RhQd9K7BBgVhRivjOn3CU2jTtMT8U=
+# SITE_AUTH_SECRET=gIPdcHrQ2g07m3xOFKL2e78+Avk3P06UkKpYhT6jOCA=
+# CALLS_APP_SECRET=<your-cloudflare-calls-secret>
+#
+# =============================================================================
+# OPTIONAL SECRETS
+# =============================================================================
+# SITE_PASSWORD - Password for site-wide access protection (if desired)
+# OPENAI_API_TOKEN - OpenAI API token for AI participant feature
+# TURN_SERVICE_TOKEN - TURN server authentication token

@@ -1,5 +1,6 @@
 import { useFetcher, useParams } from '@remix-run/react'
 import type { FC } from 'react'
+import { useTranslation } from 'react-i18next'
 import useCopyToClipboard from '~/hooks/useCopyToClipboard'
 import { useRoomContext } from '~/hooks/useRoomContext'
 import type { BugReportInfo } from '~/routes/api.bugReport'
@@ -33,6 +34,7 @@ export const ReportBugDialog: FC<ReportBugDialogProps> = ({ onOpenChange }) => {
 }
 
 const ReportBugForm: FC<{}> = () => {
+	const { t } = useTranslation('components')
 	const { Form, data, state } = useFetcher()
 	const { room, roomHistory } = useRoomContext()
 	const { roomName } = useParams()
@@ -51,18 +53,16 @@ const ReportBugForm: FC<{}> = () => {
 
 	return data ? (
 		<div className="space-y-4">
-			<DialogTitle>Thank you!</DialogTitle>
-			<Description>Your report has been submitted!</Description>
+			<DialogTitle>{t('bugReport.thankYou')}</DialogTitle>
+			<Description>{t('bugReport.submitted')}</Description>
 		</div>
 	) : (
 		<div className="space-y-4">
-			<DialogTitle>Report a bug</DialogTitle>
-			<Description>
-				The Calls team will be notified with tracing details.
-			</Description>
+			<DialogTitle>{t('bugReport.title')}</DialogTitle>
+			<Description>{t('bugReport.description')}</Description>
 			<details className="cursor-pointer">
 				<summary className="text-sm text-zinc-500 dark:text-zinc-400">
-					Debug Info (included automatically)
+					{t('bugReport.debugInfo')}
 				</summary>
 				<div className="space-y-4">
 					{/* Empty div so the button gets padding top from stack */}
@@ -73,7 +73,7 @@ const ReportBugForm: FC<{}> = () => {
 							copy(infoString)
 						}}
 					>
-						{copied ? 'Copied!' : 'Copy'}
+						{copied ? t('bugReport.copied') : t('bugReport.copy')}
 					</Button>
 					<TextArea rows={10} readOnly defaultValue={infoString}></TextArea>
 				</div>
@@ -81,7 +81,7 @@ const ReportBugForm: FC<{}> = () => {
 
 			<Form method="post" action="/api/bugReport">
 				<div className="space-y-4">
-					<Label className="font-bold">Description</Label>
+					<Label className="font-bold">{t('bugReport.descriptionLabel')}</Label>
 					<TextArea name="description" rows={8}></TextArea>
 				</div>
 				<input name="info" type="hidden" value={JSON.stringify(info)} />
@@ -90,7 +90,9 @@ const ReportBugForm: FC<{}> = () => {
 					type="submit"
 					disabled={state === 'submitting'}
 				>
-					{state === 'submitting' ? 'Submitting...' : 'Submit'}
+					{state === 'submitting'
+						? t('bugReport.submitting')
+						: t('bugReport.submit')}
 				</Button>
 			</Form>
 		</div>

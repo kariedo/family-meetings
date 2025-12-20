@@ -14,11 +14,7 @@ export type BugReportInfo = {
 }
 
 export const action = async ({ request, context }: ActionFunctionArgs) => {
-	if (
-		!context.env.FEEDBACK_URL ||
-		!context.env.FEEDBACK_STORAGE ||
-		!context.env.FEEDBACK_QUEUE
-	) {
+	if (!context.env.FEEDBACK_URL || !context.env.FEEDBACK_QUEUE) {
 		throw new Response('not found', { status: 404 })
 	}
 	const requestUrl = new URL(request.url)
@@ -31,14 +27,6 @@ export const action = async ({ request, context }: ActionFunctionArgs) => {
 	invariant(typeof userAgent === 'string')
 	invariant(roomName)
 	invariant(url)
-
-	const debugInfoId = crypto.randomUUID()
-	if (context.env.FEEDBACK_STORAGE) {
-		await context.env.FEEDBACK_STORAGE.put(
-			debugInfoId,
-			JSON.stringify(roomHistory, null, 2)
-		)
-	}
 
 	const { hostname } = new URL(url)
 
@@ -89,28 +77,6 @@ export const action = async ({ request, context }: ActionFunctionArgs) => {
 												onClick: {
 													openLink: {
 														url,
-													},
-												},
-											},
-										],
-									},
-								},
-							],
-							collapsible: false,
-						},
-						{
-							header: 'Debug Info',
-							widgets: [
-								{
-									buttonList: {
-										buttons: [
-											{
-												text: 'View JSON',
-												onClick: {
-													openLink: {
-														url:
-															requestUrl.origin +
-															`/api/debugInfo?id=${debugInfoId}`,
 													},
 												},
 											},

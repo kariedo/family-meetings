@@ -5,6 +5,8 @@ export type Env = {
 	CALLS_API_URL?: string
 	DISABLE_LOBBY_ENFORCEMENT?: string
 	E2EE_ENABLED?: string
+	E2EE_DEBUG_LOGGING?: string
+	DEFAULT_LANGUAGE?: string
 	USER_DIRECTORY_URL?: string
 	FEEDBACK_URL?: string
 	FEEDBACK_QUEUE?: Queue
@@ -23,4 +25,7 @@ export type Env = {
 	OPENAI_MODEL_ENDPOINT?: string
 	OPENAI_MODEL_ID?: string
 	DASHBOARD_WORKER_URL?: string
+	SITE_PASSWORD?: string
+	SESSION_SECRET: string // REQUIRED: Signs user session cookies (prevents forgery)
+	SITE_AUTH_SECRET: string // REQUIRED: Signs site authentication cookies
 }

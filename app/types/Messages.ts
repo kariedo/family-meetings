@@ -1,8 +1,8 @@
 import { type ApiHistoryEntry } from 'partytracks/client'
-import type { TrackObject } from '~/utils/callsTypes'
 
 export type User = {
 	id: string
+	e2eeId?: string
 	name: string
 	transceiverSessionId?: string
 	raisedHand: boolean
@@ -21,13 +21,8 @@ export type User = {
 
 export type RoomState = {
 	meetingId?: string
+	serverVersion?: string
 	users: User[]
-	ai: {
-		enabled: boolean
-		controllingUser?: string
-		error?: string
-		connectionPending?: boolean
-	}
 }
 
 export type ServerMessage =
@@ -83,21 +78,6 @@ export type ClientMessage =
 			type: 'heartbeat'
 	  }
 	| {
-			type: 'enableAi'
-			instructions?: string
-			voice?: string
-	  }
-	| {
-			type: 'disableAi'
-	  }
-	| {
-			type: 'requestAiControl'
-			track: TrackObject
-	  }
-	| {
-			type: 'relenquishAiControl'
-	  }
-	| {
 			type: 'callsApiHistoryEntry'
 			entry: ApiHistoryEntry
 			sessionId?: string
@@ -105,4 +85,12 @@ export type ClientMessage =
 	| {
 			type: 'e2eeMlsMessage'
 			payload: string
+	  }
+	| {
+			type: 'registerE2eeId'
+			e2eeId: string
+	  }
+	| {
+			type: 'e2eeReconnectionReset'
+			e2eeId: string
 	  }

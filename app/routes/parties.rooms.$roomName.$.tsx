@@ -6,7 +6,7 @@ import getUsername from '~/utils/getUsername.server'
 
 // handles get requests
 export const loader = async ({ request, context }: LoaderFunctionArgs) => {
-	const username = await getUsername(request)
+	const username = await getUsername(request, context.env)
 	if (username === null)
 		throw new Response(null, {
 			status: 401,

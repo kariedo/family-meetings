@@ -41,7 +41,8 @@ export const screenshareSuffix = '_screenshare'
 export default function useStageManager(
 	users: User[],
 	limit: number,
-	self?: User
+	self?: User,
+	excludeSelf: boolean = false
 ) {
 	const { setPinnedTileIds } = useRoomContext()
 	const usersAndScreenshares = useMemo(
@@ -80,11 +81,18 @@ export default function useStageManager(
 		() =>
 			[...usersAndScreenshares]
 				.sort((a, b) => {
-					// prioritize self
-					if (a.id === self?.id) return -1
-					if (b.id === self?.id) return 1
+					// Skip self-view prioritization when excluded
+					// Why: When excludeSelf is true, we don't want self in the list at all,
+					// so there's no point in prioritizing it to the top
+					if (!excludeSelf) {
+						if (a.id === self?.id) return -1
+						if (b.id === self?.id) return 1
+					}
 
-					// prioritize screenshares
+					// Always prioritize screenshares (including self's screenshare)
+					// Why: Screenshares are important content, even if self-camera is hidden
+					// Note: Self's screenshare has ID "self.id_screenshare", not "self.id",
+					// so it won't be filtered out by the excludeSelf logic below
 					if (
 						a.id.includes(screenshareSuffix) &&
 						!b.id.includes(screenshareSuffix)
@@ -99,8 +107,12 @@ export default function useStageManager(
 					// sort by activity
 					return (activityRecord[b.id] ?? 0) - (activityRecord[a.id] ?? 0)
 				})
+				// Filter out self when excluded
+				// Why: We filter BEFORE slicing to ensure we get the full limit of non-self users
+				// Logic: Keep user if (!excludeSelf) OR (user is not self)
+				.filter((user) => !excludeSelf || user.id !== self?.id)
 				.slice(0, limit),
-		[activityRecord, limit, self?.id, usersAndScreenshares]
+		[activityRecord, limit, self?.id, usersAndScreenshares, excludeSelf]
 	)
 
 	const newUsers = useMemo(

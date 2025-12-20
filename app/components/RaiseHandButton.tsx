@@ -1,4 +1,5 @@
 import type { FC } from 'react'
+import { useTranslation } from 'react-i18next'
 import { playSound } from '~/utils/playSound'
 import { Button } from './Button'
 import { Icon } from './Icon/Icon'
@@ -12,16 +13,21 @@ interface RaiseHandButtonProps {
 export const RaiseHandButton: FC<RaiseHandButtonProps> = ({
 	raisedHand,
 	onClick,
-}) => (
-	<Tooltip content={raisedHand ? 'Lower hand' : 'Raise Hand'}>
-		<Button
-			displayType={raisedHand ? 'primary' : 'secondary'}
-			onClick={(_e) => {
-				onClick && onClick()
-				if (!raisedHand) playSound('raiseHand')
-			}}
+}) => {
+	const { t } = useTranslation('components')
+	return (
+		<Tooltip
+			content={raisedHand ? t('controls.lowerHand') : t('controls.raiseHand')}
 		>
-			<Icon type="handRaised" />
-		</Button>
-	</Tooltip>
-)
+			<Button
+				displayType={raisedHand ? 'primary' : 'secondary'}
+				onClick={(_e) => {
+					onClick && onClick()
+					if (!raisedHand) playSound('raiseHand')
+				}}
+			>
+				<Icon type="handRaised" />
+			</Button>
+		</Tooltip>
+	)
+}

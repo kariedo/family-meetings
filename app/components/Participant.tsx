@@ -2,6 +2,7 @@ import { VisuallyHidden } from '@radix-ui/react-visually-hidden'
 import { useObservableAsValue } from 'partytracks/react'
 import { forwardRef, useMemo, useRef } from 'react'
 import { Flipped } from 'react-flip-toolkit'
+import { useTranslation } from 'react-i18next'
 import { combineLatest, fromEvent, map, of, switchMap } from 'rxjs'
 import { useDeadPulledTrackMonitor } from '~/hooks/useDeadPulledTrackMonitor'
 import useIsSpeaking from '~/hooks/useIsSpeaking'
@@ -59,6 +60,7 @@ export const Participant = forwardRef<
 	HTMLDivElement,
 	JSX.IntrinsicElements['div'] & Props
 >(({ user, style }, ref) => {
+	const { t } = useTranslation('components')
 	const { data } = useUserMetadata(user.name)
 	const {
 		traceLink,
@@ -70,7 +72,9 @@ export const Participant = forwardRef<
 		setPinnedTileIds,
 		showDebugInfo,
 		userMedia,
-		room: { identity },
+		room: { identity, otherUsers },
+		e2eeJoinState,
+		layoutMode,
 	} = useRoomContext()
 	const peerConnection = useObservableAsValue(partyTracks.peerConnection$)
 	const id = user.id
@@ -115,6 +119,10 @@ export const Participant = forwardRef<
 	)
 
 	const pinned = pinnedTileIds.includes(id)
+
+	// Check if we're in auto-pin mode (exactly 2 participants)
+	const joinedOtherUsers = otherUsers.filter((u) => u.joined)
+	const isAutoPinMode = joinedOtherUsers.length === 1
 
 	const packetLoss$ = useMemo(
 		() =>
@@ -198,6 +206,17 @@ export const Participant = forwardRef<
 						)}
 						videoTrack={videoTrack}
 					/>
+					{/* E2EE join state overlay - shown during MLS handshake */}
+					{!isSelf && e2eeJoinState === 'joining' && (
+						<div className="absolute inset-0 flex items-center justify-center bg-gray-900/80 z-10">
+							<div className="text-white text-center flex flex-col items-center gap-2">
+								<Spinner className="h-8 w-8" />
+								<p className="text-sm">
+									{t('e2ee.establishingSecureConnection')}
+								</p>
+							</div>
+						</div>
+					)}
 					{shouldPullVideo && !pulledVideoTrack && (
 						<div className="absolute inset-0 grid w-full h-full place-items-center">
 							<Spinner className="h-8 w-8" />
@@ -205,18 +224,29 @@ export const Participant = forwardRef<
 					)}
 					<HoverFade className="absolute inset-0 grid w-full h-full place-items-center">
 						<div className="flex gap-2 p-2 rounded bg-zinc-900/30">
-							<Tooltip content={pinned ? 'Restore' : 'Maximize'}>
-								<Button
-									onClick={() =>
-										setPinnedTileIds((ids) =>
-											pinned ? ids.filter((i) => i !== id) : [...ids, id]
-										)
+							{layoutMode !== 'presentation' && (
+								<Tooltip
+									content={
+										isAutoPinMode && pinned && !isSelf
+											? t('participants.autoMaximized')
+											: pinned
+												? t('participants.restore')
+												: t('participants.maximize')
 									}
-									displayType="ghost"
 								>
-									<Icon type={pinned ? 'arrowsIn' : 'arrowsOut'} />
-								</Button>
-							</Tooltip>
+									<Button
+										onClick={() =>
+											setPinnedTileIds((ids) =>
+												pinned ? ids.filter((i) => i !== id) : [...ids, id]
+											)
+										}
+										displayType="ghost"
+										disabled={isAutoPinMode && pinned && !isSelf}
+									>
+										<Icon type={pinned ? 'arrowsIn' : 'arrowsOut'} />
+									</Button>
+								</Tooltip>
+							)}
 							{!isScreenShare && (
 								<MuteUserButton
 									displayType="ghost"
@@ -285,7 +315,7 @@ export const Participant = forwardRef<
 									<div className="relative">
 										<Icon className="indication-shadow" type="handRaised" />
 										<Icon
-											className="absolute top-0 left-0 text-orange-300 animate-ping"
+											className="absolute top-0 left-0 text-mocha-400 animate-ping"
 											type="handRaised"
 										/>
 										<VisuallyHidden>Hand is raised</VisuallyHidden>
@@ -297,7 +327,7 @@ export const Participant = forwardRef<
 					{(isSpeaking || user.raisedHand) && !isScreenShare && (
 						<div
 							className={cn(
-								'pointer-events-none absolute inset-0 h-full w-full border-4 border-orange-400',
+								'pointer-events-none absolute inset-0 h-full w-full border-4 border-mocha-500',
 								!pinned && 'rounded-xl'
 							)}
 						></div>

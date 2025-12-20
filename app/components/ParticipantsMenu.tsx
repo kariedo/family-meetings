@@ -1,4 +1,5 @@
 import type { FC, ReactNode } from 'react'
+import { useTranslation } from 'react-i18next'
 import { useRoomContext } from '~/hooks/useRoomContext'
 import { useUserMetadata } from '~/hooks/useUserMetadata'
 import type { User } from '~/types/Messages'
@@ -59,8 +60,17 @@ const OtherUser: FC<{ user: User }> = ({ user }) => {
 	return <UserListItem user={user} audioTrack={audioTrack}></UserListItem>
 }
 
-export const participantCount = (count: number) =>
-	`${count} Participant${count > 1 ? 's' : ''}`
+export const useParticipantCount = () => {
+	const { t, i18n } = useTranslation('components')
+	return (count: number) => {
+		// Manual pluralization to ensure it works properly
+		const key =
+			count === 1
+				? 'participants.participantCount_one'
+				: 'participants.participantCount_other'
+		return t(key, { count })
+	}
+}
 
 interface ParticipantDialogProps {
 	children?: ReactNode
@@ -78,6 +88,7 @@ export const ParticipantsButton: FC<
 	const {
 		room: { otherUsers },
 	} = useRoomContext()
+	const participantCount = useParticipantCount()
 	return (
 		<ParticipantsDialog {...rest}>
 			<Tooltip content={participantCount(otherUsers.length + 1)}>
@@ -99,6 +110,7 @@ export const ParticipantsDialog: FC<ParticipantDialogProps> = ({
 	onOpenChange,
 }) => {
 	const { userMedia } = useRoomContext()
+	const participantCount = useParticipantCount()
 	const allParticipants = [identity, ...otherUsers]
 		.filter((x): x is User => x !== undefined)
 		.sort((a, b) => {

@@ -1,5 +1,6 @@
 import { VisuallyHidden } from '@radix-ui/react-visually-hidden'
 import type { FC } from 'react'
+import { useTranslation } from 'react-i18next'
 import { useRoomContext } from '~/hooks/useRoomContext'
 import { useUserMetadata } from '~/hooks/useUserMetadata'
 import type { ClientMessage, User } from '~/types/Messages'
@@ -20,17 +21,16 @@ export const MuteUserButton: FC<MuteUserButtonProps> = ({
 	displayType = 'secondary',
 	mutedDisplayType = 'danger',
 }) => {
+	const { t } = useTranslation('components')
 	const { room } = useRoomContext()
 	const { data } = useUserMetadata(user.name)
 
 	if (user.tracks.audioUnavailable) {
 		return (
-			<Tooltip content="Mic is unavailable. User cannot unmute.">
+			<Tooltip content={t('controls.micUnavailable')}>
 				<Button disabled displayType="secondary">
 					<Icon type="micOff" className="text-red-700 dark:text-red-400" />
-					<VisuallyHidden>
-						User's mic is unavailable, cannot unmute.
-					</VisuallyHidden>
+					<VisuallyHidden>{t('controls.micUnavailableAria')}</VisuallyHidden>
 				</Button>
 			</Tooltip>
 		)
@@ -39,7 +39,9 @@ export const MuteUserButton: FC<MuteUserButtonProps> = ({
 	return (
 		<AlertDialog.Root>
 			{user.tracks.audioEnabled ? (
-				<Tooltip content={`Mute ${data?.displayName}`}>
+				<Tooltip
+					content={t('controls.muteUser', { displayName: data?.displayName })}
+				>
 					<AlertDialog.Trigger asChild>
 						<Button
 							displayType={displayType}
@@ -50,7 +52,7 @@ export const MuteUserButton: FC<MuteUserButtonProps> = ({
 					</AlertDialog.Trigger>
 				</Tooltip>
 			) : (
-				<Tooltip content="Cannot unmute">
+				<Tooltip content={t('controls.cannotUnmute')}>
 					<Button displayType={mutedDisplayType} disabled>
 						<Icon type="micOff" />
 					</Button>
@@ -64,14 +66,16 @@ export const MuteUserButton: FC<MuteUserButtonProps> = ({
 					// will continue to show when we don't want it to.
 					onCloseAutoFocus={(e) => e.preventDefault()}
 				>
-					<AlertDialog.Title>Mute {data?.displayName}</AlertDialog.Title>
+					<AlertDialog.Title>
+						{t('controls.muteConfirmTitle', { displayName: data?.displayName })}
+					</AlertDialog.Title>
 					<AlertDialog.Description>
-						They will need to unmute themselves to be heard again.
+						{t('controls.muteConfirmDescription')}
 					</AlertDialog.Description>
 					<AlertDialog.Actions>
 						<AlertDialog.Cancel asChild>
 							<Button className="text-sm" displayType="secondary">
-								Cancel
+								{t('common:actions.dismiss', { ns: 'common' })}
 							</Button>
 						</AlertDialog.Cancel>
 						<AlertDialog.Action asChild>
@@ -87,7 +91,7 @@ export const MuteUserButton: FC<MuteUserButtonProps> = ({
 								className="text-sm"
 								displayType="danger"
 							>
-								Mute
+								{t('controls.mute')}
 							</Button>
 						</AlertDialog.Action>
 					</AlertDialog.Actions>

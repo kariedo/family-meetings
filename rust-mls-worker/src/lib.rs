@@ -54,6 +54,22 @@ pub fn initLogging() {
     console_error_panic_hook::set_once();
 }
 
+/// Decrypts a single frame. Returns empty vec on failure.
+/// Used by JS for frame-by-frame processing with health tracking.
+#[wasm_bindgen]
+#[allow(non_snake_case)]
+pub fn decryptFrame(data: &[u8]) -> Vec<u8> {
+    mls_ops::decrypt_msg(data)
+}
+
+/// Encrypts a single frame. Returns empty vec if not in a group.
+/// Used by JS for frame-by-frame processing.
+#[wasm_bindgen]
+#[allow(non_snake_case)]
+pub fn encryptFrame(data: &[u8]) -> Vec<u8> {
+    mls_ops::encrypt_msg(data)
+}
+
 /// Processes an event and returns an object that's null, i.e., no return value, or consists of
 /// fields "type": str, "payload_name": str, and "payload": ArrayBuffer.
 #[wasm_bindgen]

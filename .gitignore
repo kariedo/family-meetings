@@ -17,3 +17,6 @@ test-results
 
 .yalc
 yalc.lock
+
+.dev-server.log
+.dev-server.pid

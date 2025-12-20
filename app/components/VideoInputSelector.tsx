@@ -1,21 +1,24 @@
 import { type FC } from 'react'
-import useMediaDevices from '~/hooks/useMediaDevices'
+import { useDeviceErrorMessage } from '~/hooks/useDeviceErrorMessage'
 import { useRoomContext } from '~/hooks/useRoomContext'
-import { errorMessageMap } from '~/hooks/useUserMedia'
 import { Option, Select } from './Select'
 
 export const VideoInputSelector: FC<{ id?: string }> = ({ id }) => {
-	const videoInputDevices = useMediaDevices((d) => d.kind === 'videoinput')
-
+	const getErrorMessage = useDeviceErrorMessage()
 	const {
-		userMedia: { videoUnavailableReason, videoDeviceId, setVideoDeviceId },
+		userMedia: {
+			videoUnavailableReason,
+			videoDeviceId,
+			setVideoDeviceId,
+			videoInputDevices,
+		},
 	} = useRoomContext()
 
 	if (videoUnavailableReason) {
 		return (
 			<div className="max-w-[40ch]">
 				<Select
-					tooltipContent={errorMessageMap[videoUnavailableReason]}
+					tooltipContent={getErrorMessage(videoUnavailableReason)}
 					id={id}
 					defaultValue="unavailable"
 				>

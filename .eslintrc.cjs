@@ -1,7 +1,7 @@
 /** @type {import('eslint').Linter.Config} */
 module.exports = {
 	extends: ['@remix-run/eslint-config', '@remix-run/eslint-config/node'],
-	ignorePatterns: ['/public/noise/*'],
+	ignorePatterns: ['/public/noise/*', '/public/e2ee/wasm-pkg/*'],
 	rules: {
 		'@typescript-eslint/no-extra-semi': ['off'],
 		'@typescript-eslint/no-unused-vars': [

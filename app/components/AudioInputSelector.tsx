@@ -1,21 +1,24 @@
 import type { FC } from 'react'
-import useMediaDevices from '~/hooks/useMediaDevices'
+import { useDeviceErrorMessage } from '~/hooks/useDeviceErrorMessage'
 import { useRoomContext } from '~/hooks/useRoomContext'
-import { errorMessageMap } from '~/hooks/useUserMedia'
 import { Option, Select } from './Select'
 
 export const AudioInputSelector: FC<{ id?: string }> = ({ id }) => {
-	const audioInputDevices = useMediaDevices((d) => d.kind === 'audioinput')
-
+	const getErrorMessage = useDeviceErrorMessage()
 	const {
-		userMedia: { audioUnavailableReason, audioDeviceId, setAudioDeviceId },
+		userMedia: {
+			audioUnavailableReason,
+			audioDeviceId,
+			setAudioDeviceId,
+			audioInputDevices,
+		},
 	} = useRoomContext()
 
 	if (audioUnavailableReason) {
 		return (
 			<div className="max-w-[40ch]">
 				<Select
-					tooltipContent={errorMessageMap[audioUnavailableReason]}
+					tooltipContent={getErrorMessage(audioUnavailableReason)}
 					id={id}
 					defaultValue="unavailable"
 				>

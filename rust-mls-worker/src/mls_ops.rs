@@ -166,6 +166,18 @@ impl WorkerState {
         }
     }
 
+    /// Check if a credential already exists in the MLS group
+    /// This prevents duplicate member addition during reconnection scenarios
+    fn credential_exists_in_group(&self, uid: &[u8]) -> bool {
+        if let Some(ref group) = self.mls_group {
+            group.members().any(|member| {
+                member.credential.serialized_content() == uid
+            })
+        } else {
+            false  // No group yet, so credential doesn't exist
+        }
+    }
+
     /// Starts a new MLS group. This is called if this user is the first user in the room. Returns a
     /// new safety number and nothing else
     fn start_group(&mut self) -> SafetyNumber {
@@ -319,15 +331,24 @@ impl WorkerState {
                 .filter_map(|uid| uid_idx_map.get(&uid).copied())
                 .collect::<Vec<_>>();
 
-            // Remove them
-            let (commit, _, _) = group
-                .remove_members(
-                    &self.mls_provider,
-                    self.my_signing_keys.as_ref().unwrap(),
-                    &pending_remove_idxs,
-                )
-                .expect("could not remove user");
-            Some(commit)
+            // LAYER 3.2: Handle empty pending_remove_idxs gracefully
+            // WHY: OpenMLS doesn't allow empty removes, would panic with "EmptyInput(RemoveMembers)"
+            // WHAT: Check if we have actual indices to remove before calling remove_members()
+            // EDGE CASE: All pending_removes were for users not in group (phantom users)
+            if pending_remove_idxs.is_empty() {
+                log::warn!("All pending removes were for non-existent users - no MLS remove operation needed");
+                None
+            } else {
+                // Remove them
+                let (commit, _, _) = group
+                    .remove_members(
+                        &self.mls_provider,
+                        self.my_signing_keys.as_ref().unwrap(),
+                        &pending_remove_idxs,
+                    )
+                    .expect("could not remove user");
+                Some(commit)
+            }
         } else {
             None
         };
@@ -351,10 +372,25 @@ impl WorkerState {
         let user_kp = user_kp
             .validate(self.mls_provider.crypto(), PROT_VERSION)
             .unwrap();
-        // Add the user to the pending list, as long as it's not us (we might get this event when we join)
-        if self.uid() != kp_to_uid(&user_kp) {
-            self.pending_adds.push(user_kp);
+
+        let new_user_uid = kp_to_uid(&user_kp);
+
+        // Skip if this is our own key package
+        if self.uid() == new_user_uid {
+            info!("Ignoring our own key package");
+            return WorkerResponse::default();
         }
+
+        // Skip if this credential already exists in the group (RECONNECTION CASE)
+        // This prevents the "duplicate member" panic when a user reconnects
+        if self.credential_exists_in_group(new_user_uid) {
+            info!("User {} already in group, ignoring duplicate add (likely reconnection)",
+                  String::from_utf8_lossy(new_user_uid));
+            return WorkerResponse::default();
+        }
+
+        // Only add if it's a genuinely new member
+        self.pending_adds.push(user_kp);
 
         // Process pending adds/removes (only does anything if we're the DC)
         self.process_pendings()
@@ -367,8 +403,25 @@ impl WorkerState {
     /// as one they will not consider a DC candidate.
     /// This will panic if a user tries to remove themselves.
     fn user_left(&mut self, uid_to_remove: &[u8]) -> WorkerResponse {
+        // LAYER 3.1: Self-removal check (keep existing panic for true self-removal attempts)
+        // WHY: Self-removal is always a logic error, not a phantom user scenario
         if uid_to_remove == self.uid() {
             panic!("cannot remove self");
+        }
+
+        // LAYER 3.1: Check if user exists in group before adding to pending removes
+        // WHY: Prevents "EmptyInput(RemoveMembers)" panic when removing phantom users
+        // WHAT: Verify user credential exists in MLS group before queueing removal
+        // IMPACT: Gracefully ignores removal of users never added to group (fixes crash)
+        if !self.credential_exists_in_group(uid_to_remove) {
+            // User not in MLS group - this is safe to ignore (phantom user scenario)
+            // Log for debugging without crashing
+            log::warn!(
+                "Attempted to remove non-existent user from MLS group: {}. This is safe to ignore (likely phantom user).",
+                String::from_utf8_lossy(uid_to_remove)
+            );
+            // Return empty response - no group changes needed
+            return WorkerResponse::default();
         }
 
         // Add this user to the pending removes
@@ -507,9 +560,16 @@ impl WorkerState {
 
     /// Takes a ciphertext, deserializes it, decrypts it into an Application Message, and returns
     /// the bytes. If any error happens, returns the empty vec.
+    /// Note: "own sender ratchet" errors are silently ignored - these occur when the SFU
+    /// reflects your own encrypted frames back to you (loopback), which is expected behavior.
     fn decrypt_app_msg_nofail(&mut self, ct: &[u8]) -> Vec<u8> {
         self.decrypt_app_msg(ct).unwrap_or_else(|e| {
-            info!("Frame decryption failed: {e}");
+            // Silently ignore "own sender ratchet" errors - these happen when receiving
+            // your own frames via SFU loopback, which is expected and not a real error
+            let error_str = format!("{e}");
+            if !error_str.contains("own sender ratchet") {
+                info!("Frame decryption failed: {e}");
+            }
             Vec::new()
         })
     }

@@ -9,12 +9,15 @@ import { useStablePojo } from './useStablePojo'
 
 setLogLevel('debug')
 
-export const usePeerConnection = (config: PartyTracksConfig) => {
-	const stableConfig = useStablePojo(config)
-	const partyTracks = useMemo(
-		() => new PartyTracks(stableConfig),
-		[stableConfig]
-	)
+export const usePeerConnection = (config: PartyTracksConfig, retryKey = 0) => {
+	const stableConfig = useStablePojo({
+		...config,
+		_retryTimestamp: retryKey, // Forces recreation when retryKey changes
+	})
+	const partyTracks = useMemo(() => {
+		console.log('Creating new PartyTracks instance', { retryKey })
+		return new PartyTracks(stableConfig)
+	}, [stableConfig, retryKey])
 	const peerConnection = useObservableAsValue(partyTracks.peerConnection$)
 
 	const [iceConnectionState, setIceConnectionState] =
@@ -32,7 +35,7 @@ export const usePeerConnection = (config: PartyTracksConfig) => {
 		)
 		return () => {
 			peerConnection.removeEventListener(
-				'connectionstatechange',
+				'iceconnectionstatechange',
 				iceConnectionStateChangeHandler
 			)
 		}

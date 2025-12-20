@@ -1,9 +1,10 @@
 import { VisuallyHidden } from '@radix-ui/react-visually-hidden'
 import type { FC } from 'react'
+import { useTranslation } from 'react-i18next'
 import { useKey } from 'react-use'
+import { useDeviceErrorMessage } from '~/hooks/useDeviceErrorMessage'
 import useIsSpeaking from '~/hooks/useIsSpeaking'
 import { useRoomContext } from '~/hooks/useRoomContext'
-import { errorMessageMap } from '~/hooks/useUserMedia'
 import { metaKey } from '~/utils/metaKey'
 import type { ButtonProps } from './Button'
 import { Button } from './Button'
@@ -16,6 +17,8 @@ export const MicButton: FC<
 		warnWhenSpeakingWhileMuted?: boolean
 	}
 > = ({ onClick, warnWhenSpeakingWhileMuted, ...rest }) => {
+	const { t } = useTranslation('components')
+	const getErrorMessage = useDeviceErrorMessage()
 	const {
 		userMedia: {
 			turnMicOn,
@@ -41,7 +44,7 @@ export const MicButton: FC<
 	const isSpeaking = useIsSpeaking(audioMonitorStreamTrack)
 
 	const audioUnavailableMessage = audioUnavailableReason
-		? errorMessageMap[audioUnavailableReason]
+		? getErrorMessage(audioUnavailableReason)
 		: null
 
 	return (
@@ -49,7 +52,9 @@ export const MicButton: FC<
 			<Tooltip
 				content={
 					audioUnavailableMessage ??
-					`Turn mic ${audioEnabled ? 'off' : 'on'} (${metaKey}D)`
+					t(audioEnabled ? 'controls.turnMicOff' : 'controls.turnMicOn', {
+						shortcut: `${metaKey}D`,
+					})
 				}
 			>
 				<Button
@@ -62,7 +67,9 @@ export const MicButton: FC<
 					{...rest}
 				>
 					<VisuallyHidden>
-						{audioEnabled ? 'Turn mic off' : 'Turn mic on'}
+						{t(audioEnabled ? 'controls.turnMicOff' : 'controls.turnMicOn', {
+							shortcut: `${metaKey}D`,
+						})}
 					</VisuallyHidden>
 					<Icon type={audioEnabled ? 'micOn' : 'micOff'} />
 				</Button>
@@ -73,14 +80,18 @@ export const MicButton: FC<
 					open
 					type="foreground"
 				>
-					<Toast.Title className="ToastTitle">Talking while muted?</Toast.Title>
+					<Toast.Title className="ToastTitle">
+						{t('controls.talkingWhileMuted')}
+					</Toast.Title>
 					<Toast.Action
 						className="ToastAction"
 						asChild
-						altText="Unmute to talk"
+						altText={t('controls.unmuteToTalk')}
 					>
 						<Button displayType="danger" onClick={toggle}>
-							<VisuallyHidden>Turn mic on</VisuallyHidden>
+							<VisuallyHidden>
+								{t('controls.turnMicOn', { shortcut: `${metaKey}D` })}
+							</VisuallyHidden>
 							<Icon type="micOff" />
 						</Button>
 					</Toast.Action>

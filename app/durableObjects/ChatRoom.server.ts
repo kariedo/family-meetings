@@ -1,3 +1,4 @@
+import { z } from 'zod'
 import type { Env } from '~/types/Env'
 import type { ClientMessage, ServerMessage, User } from '~/types/Messages'
 import { assertError } from '~/utils/assertError'
@@ -14,18 +15,31 @@ import {
 	type WSMessage,
 } from 'partyserver'
 import { getDb, Meetings } from 'schema'
-import invariant from 'tiny-invariant'
+import { RELEASE } from '~/utils/constants'
 import { log } from '~/utils/logging'
-import {
-	CallsNewSession,
-	CallsSession,
-	checkNewTracksResponse,
-	requestOpenAIService,
-	type SessionDescription,
-} from '~/utils/openai.server'
 
 const alarmInterval = 15_000
 const defaultOpenAIModelID = 'gpt-4o-realtime-preview-2024-10-01'
+
+// Validation schema for User objects
+const UserSchema = z.object({
+	id: z.string().max(100),
+	e2eeId: z.string().max(100).optional(),
+	name: z.string().min(1).max(100),
+	transceiverSessionId: z.string().optional(),
+	raisedHand: z.boolean(),
+	speaking: z.boolean(),
+	joined: z.boolean(),
+	tracks: z.object({
+		audio: z.string().optional(),
+		audioEnabled: z.boolean().optional(),
+		audioUnavailable: z.boolean(),
+		video: z.string().optional(),
+		videoEnabled: z.boolean().optional(),
+		screenshare: z.string().optional(),
+		screenShareEnabled: z.boolean().optional(),
+	}),
+})
 
 /**
  * The ChatRoom Durable Object Class
@@ -38,6 +52,11 @@ const defaultOpenAIModelID = 'gpt-4o-realtime-preview-2024-10-01'
 export class ChatRoom extends Server<Env> {
 	env: Env
 	db: DrizzleD1Database<Record<string, never>> | null
+	// Rate limiting: Track message counts per connection
+	private messageRateLimiter = new Map<
+		string,
+		{ count: number; resetTime: number }
+	>()
 
 	// static options = { hibernate: true }
 
@@ -75,7 +94,7 @@ export class ChatRoom extends Server<Env> {
 			this.ctx.storage.setAlarm(Date.now() + alarmInterval)
 		}
 
-		const username = await getUsername(ctx.request)
+		const username = await getUsername(ctx.request, this.env)
 		assertNonNullable(username)
 
 		let user = await this.ctx.storage.get<User>(`session-${connection.id}`)
@@ -210,16 +229,8 @@ export class ChatRoom extends Server<Env> {
 		const roomState = {
 			type: 'roomState',
 			state: {
-				ai: {
-					enabled: aiEnabled,
-					controllingUser:
-						await this.ctx.storage.get<string>('ai:userControlling'),
-					connectionPending: await this.ctx.storage.get<boolean>(
-						'ai:connectionPending'
-					),
-					error: await this.ctx.storage.get<string>('ai:error'),
-				},
 				meetingId,
+				serverVersion: RELEASE ?? 'dev',
 				users: [
 					...(await this.getUsers()).values(),
 					...(aiEnabled
@@ -269,9 +280,45 @@ export class ChatRoom extends Server<Env> {
 		message: WSMessage
 	): Promise<void> {
 		try {
+			// Rate limiting check (10 messages per second)
+			const now = Date.now()
+			const limit = this.messageRateLimiter.get(connection.id)
+
+			if (!limit || now > limit.resetTime) {
+				this.messageRateLimiter.set(connection.id, {
+					count: 1,
+					resetTime: now + 1000,
+				})
+			} else {
+				limit.count++
+				if (limit.count > 10) {
+					const meetingId = await this.getMeetingId()
+					console.warn('Rate limit exceeded', {
+						connectionId: connection.id,
+						meetingId,
+						count: limit.count,
+					})
+					connection.close(1008, 'Rate limit exceeded')
+					return
+				}
+			}
+
 			const meetingId = await this.getMeetingId()
 			if (typeof message !== 'string') {
 				console.warn('Received non-string message')
+				return
+			}
+
+			// Message size limit (100KB)
+			if (message.length > 100000) {
+				console.warn('Message too large', {
+					connectionId: connection.id,
+					size: message.length,
+				})
+				this.sendMessage(connection, {
+					type: 'error',
+					error: 'Message too large',
+				} satisfies ServerMessage)
 				return
 			}
 
@@ -280,7 +327,7 @@ export class ChatRoom extends Server<Env> {
 			switch (data.type) {
 				case 'userLeft': {
 					connection.close(1000, 'User left')
-					this.userLeftNotification(connection.id)
+					await this.userLeftNotification(connection.id)
 					await this.ctx.storage
 						.delete(`session-${connection.id}`)
 						.catch(() => {
@@ -301,7 +348,23 @@ export class ChatRoom extends Server<Env> {
 					break
 				}
 				case 'userUpdate': {
-					this.ctx.storage.put(`session-${connection.id}`, data.user)
+					// Validate user object before storing
+					const validationResult = UserSchema.safeParse(data.user)
+					if (!validationResult.success) {
+						console.warn('Invalid user object', {
+							connectionId: connection.id,
+							errors: validationResult.error.errors,
+						})
+						this.sendMessage(connection, {
+							type: 'error',
+							error: 'Invalid user data',
+						} satisfies ServerMessage)
+						break
+					}
+					this.ctx.storage.put(
+						`session-${connection.id}`,
+						validationResult.data
+					)
 					await this.broadcastRoomState()
 					break
 				}
@@ -383,167 +446,282 @@ export class ChatRoom extends Server<Env> {
 					this.broadcastMessage(data, connection)
 					break
 				}
+				case 'registerE2eeId': {
+					const { e2eeId } = data
+					const user = await this.ctx.storage.get<User>(
+						`session-${connection.id}`
+					)
+
+					if (!user) {
+						console.warn('registerE2eeId: No user session found', {
+							connectionId: connection.id,
+							e2eeId,
+						})
+						break
+					}
+
+					// SECURITY: Check if e2eeId is already registered to a different connection
+					// Why: Prevents e2eeId hijacking via collision or replay attacks
+					const existingMapping = await this.ctx.storage.get<string>(
+						`e2ee-mapping-${e2eeId}`
+					)
+
+					if (existingMapping && existingMapping !== connection.id) {
+						// e2eeId already claimed by different connection
+						console.warn(
+							'registerE2eeId: e2eeId already registered to different connection',
+							{
+								connectionId: connection.id,
+								e2eeId,
+								existingConnectionId: existingMapping,
+							}
+						)
+
+						// Check if the existing connection is still alive
+						const existingUser = await this.ctx.storage.get<User>(
+							`session-${existingMapping}`
+						)
+						const existingHeartbeat = await this.ctx.storage.get<number>(
+							`heartbeat-${existingMapping}`
+						)
+						const isStale =
+							!existingUser ||
+							!existingHeartbeat ||
+							existingHeartbeat + 15000 < Date.now()
+
+						if (!isStale) {
+							// Existing connection is still active - reject registration
+							this.sendMessage(connection, {
+								type: 'error',
+								error: 'E2EE identity already in use',
+							} satisfies ServerMessage)
+							break
+						}
+
+						// Existing connection is stale - allow re-registration after cleanup
+						console.log('registerE2eeId: Replacing stale e2eeId mapping', {
+							connectionId: connection.id,
+							e2eeId,
+							staleConnectionId: existingMapping,
+						})
+						await this.ctx.storage.delete(`session-${existingMapping}`)
+					}
+
+					// Register or re-register e2eeId
+					user.e2eeId = e2eeId
+					await this.ctx.storage.put(`session-${connection.id}`, user)
+					await this.ctx.storage.put(`e2ee-mapping-${e2eeId}`, connection.id)
+
+					log({
+						eventName: 'registerE2eeId',
+						connectionId: connection.id,
+						e2eeId,
+					})
+					break
+				}
+				case 'e2eeReconnectionReset': {
+					const { e2eeId } = data
+
+					// SECURITY: Verify that this connection owns the e2eeId being reset
+					// Why: Prevents malicious users from triggering removal of other users from E2EE groups
+					// Attack scenario: Attacker sends reset for victim's e2eeId → victim kicked from encryption
+					const user = await this.ctx.storage.get<User>(
+						`session-${connection.id}`
+					)
+
+					if (!user || user.e2eeId !== e2eeId) {
+						console.warn('e2eeReconnectionReset: Ownership validation failed', {
+							connectionId: connection.id,
+							requestedE2eeId: e2eeId,
+							actualE2eeId: user?.e2eeId,
+							userName: user?.name,
+						})
+
+						// Send generic error to client (don't reveal validation details)
+						this.sendMessage(connection, {
+							type: 'error',
+							error: 'Invalid operation',
+						} satisfies ServerMessage)
+
+						break
+					}
+
+					// Ownership verified - proceed with reset
+					log({
+						eventName: 'e2eeReconnectionReset',
+						connectionId: connection.id,
+						e2eeId,
+					})
+
+					// Broadcast removal with the STABLE E2EE ID so other users can remove from MLS group
+					this.broadcastMessage({
+						type: 'userLeftNotification',
+						id: e2eeId,
+					})
+					break
+				}
 				case 'heartbeat': {
 					await this.ctx.storage.put(`heartbeat-${connection.id}`, Date.now())
 					break
 				}
-				case 'disableAi': {
-					await this.ctx.storage
-						.list({
-							prefix: 'ai:',
-						})
-						.then((map) => {
-							for (const key of map.keys()) {
-								this.ctx.storage.delete(key)
-							}
-						})
-					this.broadcastRoomState()
-
-					break
-				}
-				case 'enableAi': {
-					await this.ctx.storage.put('ai:connectionPending', true)
-					await this.ctx.storage.delete('ai:error')
-					this.broadcastRoomState()
-
-					try {
-						// This session establishes a PeerConnection between Calls and OpenAI.
-						// CallsNewSession thirdparty parameter must be true to be able to connect to an external WebRTC server
-						const openAiSession = await CallsNewSession(
-							this.env.CALLS_APP_ID,
-							this.env.CALLS_APP_SECRET,
-							this.env.API_EXTRA_PARAMS,
-							await this.getMeetingId(),
-							true
-						)
-						const openAiTracksResponse = await openAiSession.NewTracks({
-							// No offer is provided so Calls will generate one for us
-							tracks: [
-								{
-									location: 'local',
-									trackName: 'ai-generated-voice',
-									// Let it know a sendrecv transceiver is wanted to receive this track instead of a recvonly one
-									bidirectionalMediaStream: true,
-									// Needed to create an appropriate response
-									kind: 'audio',
-								},
-							],
-						})
-						checkNewTracksResponse(openAiTracksResponse, true)
-
-						invariant(this.env.OPENAI_MODEL_ENDPOINT)
-						invariant(this.env.OPENAI_API_TOKEN)
-
-						const params = new URLSearchParams()
-						const { voice, instructions } = data
-						if (voice) {
-							params.set('voice', voice)
-						}
-						if (instructions) {
-							params.set('instructions', instructions)
-						}
-
-						params.set(
-							'model',
-							this.env.OPENAI_MODEL_ID || defaultOpenAIModelID
-						)
-
-						// The Calls's offer is sent to OpenAI
-						const openaiAnswer = await requestOpenAIService(
-							openAiTracksResponse.sessionDescription ||
-								({} as SessionDescription),
-							this.env.OPENAI_API_TOKEN,
-							this.env.OPENAI_MODEL_ENDPOINT,
-							params
-						)
-
-						console.log('OpenAI answer', openaiAnswer)
-
-						// And the negotiation is completed by setting the answer from OpenAI
-						const renegotiationResponse =
-							await openAiSession.Renegotiate(openaiAnswer)
-						console.log('renegotiationResponse', renegotiationResponse)
-
-						console.log('set ai:sessionId', openAiSession.sessionId)
-						await this.ctx.storage.put('ai:sessionId', openAiSession.sessionId)
-						await this.ctx.storage.put(
-							'ai:trackName',
-							openAiTracksResponse.tracks[0].trackName
-						)
-						await this.ctx.storage.put('ai:enabled', true)
-						await this.ctx.storage.put('ai:connectionPending', false)
-						this.broadcastRoomState()
-
-						break
-					} catch (error) {
-						console.error(error)
-						await this.ctx.storage.put('ai:connectionPending', false)
-						await this.ctx.storage.put(
-							'ai:error',
-							'Error establishing connection with AI'
-						)
-						this.broadcastRoomState()
-						break
-					}
-				}
-				case 'requestAiControl': {
-					const userControllingPending = await this.ctx.storage.get<string>(
-						'ai:userControlling:pending'
-					)
-					if (userControllingPending) {
-						break
-					}
-					await this.ctx.storage.put(
-						'ai:userControlling:pending',
-						connection.id
-					)
-					try {
-						const aiSessionId =
-							await this.ctx.storage.get<string>('ai:sessionId')
-						invariant(aiSessionId)
-						const openAiSession = new CallsSession(
-							aiSessionId,
-							{
-								Authorization: `Bearer ${this.env.CALLS_APP_SECRET}`,
-								'Content-Type': 'application/json',
-							},
-							`https://rtc.live.cloudflare.com/apps/${this.env.CALLS_APP_ID}`
-						)
-
-						const { track } = data
-
-						console.log('starting exchangeStepTwo, pulling', {
-							session: track.sessionId,
-							trackName: track.trackName,
-						})
-						const exchangeStepTwo = await openAiSession.NewTracks({
-							tracks: [
-								{
-									location: 'remote',
-									sessionId: track.sessionId,
-									trackName: track.trackName,
-									// Let Calls to find out the actual mid value
-									mid: `#ai-generated-voice`,
-								},
-							],
-						})
-
-						console.log('exchangeStepTwo result', exchangeStepTwo)
-						checkNewTracksResponse(exchangeStepTwo)
-
-						await this.ctx.storage.put('ai:userControlling', connection.id)
-						this.broadcastRoomState()
-					} finally {
-						await this.ctx.storage.delete('ai:userControlling:pending')
-					}
-					break
-				}
-				case 'relenquishAiControl': {
-					await this.ctx.storage.delete('ai:userControlling:pending')
-					this.ctx.storage.delete('ai:userControlling')
-					this.broadcastRoomState()
-					break
-				}
+				// AI FEATURES DISABLED - Uncomment to re-enable OpenAI integration
+				// case 'disableAi': {
+				// 	await this.ctx.storage
+				// 		.list({
+				// 			prefix: 'ai:',
+				// 		})
+				// 		.then((map) => {
+				// 			for (const key of map.keys()) {
+				// 				this.ctx.storage.delete(key)
+				// 			}
+				// 		})
+				// 	this.broadcastRoomState()
+				//
+				// 	break
+				// }
+				// case 'enableAi': {
+				// 	await this.ctx.storage.put('ai:connectionPending', true)
+				// 	await this.ctx.storage.delete('ai:error')
+				// 	this.broadcastRoomState()
+				//
+				// 	try {
+				// 		// This session establishes a PeerConnection between Calls and OpenAI.
+				// 		// CallsNewSession thirdparty parameter must be true to be able to connect to an external WebRTC server
+				// 		const openAiSession = await CallsNewSession(
+				// 			this.env.CALLS_APP_ID,
+				// 			this.env.CALLS_APP_SECRET,
+				// 			this.env.API_EXTRA_PARAMS,
+				// 			await this.getMeetingId(),
+				// 			true
+				// 		)
+				// 		const openAiTracksResponse = await openAiSession.NewTracks({
+				// 			// No offer is provided so Calls will generate one for us
+				// 			tracks: [
+				// 				{
+				// 					location: 'local',
+				// 					trackName: 'ai-generated-voice',
+				// 					// Let it know a sendrecv transceiver is wanted to receive this track instead of a recvonly one
+				// 					bidirectionalMediaStream: true,
+				// 					// Needed to create an appropriate response
+				// 					kind: 'audio',
+				// 				},
+				// 			],
+				// 		})
+				// 		checkNewTracksResponse(openAiTracksResponse, true)
+				//
+				// 		invariant(this.env.OPENAI_MODEL_ENDPOINT)
+				// 		invariant(this.env.OPENAI_API_TOKEN)
+				//
+				// 		const params = new URLSearchParams()
+				// 		const { voice, instructions } = data
+				// 		if (voice) {
+				// 			params.set('voice', voice)
+				// 		}
+				// 		if (instructions) {
+				// 			params.set('instructions', instructions)
+				// 		}
+				//
+				// 		params.set(
+				// 			'model',
+				// 			this.env.OPENAI_MODEL_ID || defaultOpenAIModelID
+				// 		)
+				//
+				// 		// The Calls's offer is sent to OpenAI
+				// 		const openaiAnswer = await requestOpenAIService(
+				// 			openAiTracksResponse.sessionDescription ||
+				// 				({} as SessionDescription),
+				// 			this.env.OPENAI_API_TOKEN,
+				// 			this.env.OPENAI_MODEL_ENDPOINT,
+				// 			params
+				// 		)
+				//
+				// 		console.log('OpenAI answer', openaiAnswer)
+				//
+				// 		// And the negotiation is completed by setting the answer from OpenAI
+				// 		const renegotiationResponse =
+				// 			await openAiSession.Renegotiate(openaiAnswer)
+				// 		console.log('renegotiationResponse', renegotiationResponse)
+				//
+				// 		console.log('set ai:sessionId', openAiSession.sessionId)
+				// 		await this.ctx.storage.put('ai:sessionId', openAiSession.sessionId)
+				// 		await this.ctx.storage.put(
+				// 			'ai:trackName',
+				// 			openAiTracksResponse.tracks[0].trackName
+				// 		)
+				// 		await this.ctx.storage.put('ai:enabled', true)
+				// 		await this.ctx.storage.put('ai:connectionPending', false)
+				// 		this.broadcastRoomState()
+				//
+				// 		break
+				// 	} catch (error) {
+				// 		console.error(error)
+				// 		await this.ctx.storage.put('ai:connectionPending', false)
+				// 		await this.ctx.storage.put(
+				// 			'ai:error',
+				// 			'Error establishing connection with AI'
+				// 		)
+				// 		this.broadcastRoomState()
+				// 		break
+				// 	}
+				// }
+				// case 'requestAiControl': {
+				// 	const userControllingPending = await this.ctx.storage.get<string>(
+				// 		'ai:userControlling:pending'
+				// 	)
+				// 	if (userControllingPending) {
+				// 		break
+				// 	}
+				// 	await this.ctx.storage.put(
+				// 		'ai:userControlling:pending',
+				// 		connection.id
+				// 	)
+				// 	try {
+				// 		const aiSessionId =
+				// 			await this.ctx.storage.get<string>('ai:sessionId')
+				// 		invariant(aiSessionId)
+				// 		const openAiSession = new CallsSession(
+				// 			aiSessionId,
+				// 			{
+				// 				Authorization: `Bearer ${this.env.CALLS_APP_SECRET}`,
+				// 				'Content-Type': 'application/json',
+				// 			},
+				// 			`https://rtc.live.cloudflare.com/apps/${this.env.CALLS_APP_ID}`
+				// 		)
+				//
+				// 		const { track } = data
+				//
+				// 		console.log('starting exchangeStepTwo, pulling', {
+				// 			session: track.sessionId,
+				// 			trackName: track.trackName,
+				// 		})
+				// 		const exchangeStepTwo = await openAiSession.NewTracks({
+				// 			tracks: [
+				// 				{
+				// 					location: 'remote',
+				// 					sessionId: track.sessionId,
+				// 					trackName: track.trackName,
+				// 					// Let Calls to find out the actual mid value
+				// 					mid: `#ai-generated-voice`,
+				// 				},
+				// 			],
+				// 		})
+				//
+				// 		console.log('exchangeStepTwo result', exchangeStepTwo)
+				// 		checkNewTracksResponse(exchangeStepTwo)
+				//
+				// 		await this.ctx.storage.put('ai:userControlling', connection.id)
+				// 		this.broadcastRoomState()
+				// 	} finally {
+				// 		await this.ctx.storage.delete('ai:userControlling:pending')
+				// 	}
+				// 	break
+				// }
+				// case 'relenquishAiControl': {
+				// 	await this.ctx.storage.delete('ai:userControlling:pending')
+				// 	this.ctx.storage.delete('ai:userControlling')
+				// 	this.broadcastRoomState()
+				// 	break
+				// }
 				default: {
 					assertNever(data)
 					break
@@ -558,12 +736,24 @@ export class ChatRoom extends Server<Env> {
 				error,
 			})
 			assertError(error)
-			// TODO: should this even be here?
-			// Report any exceptions directly back to the client. As with our handleErrors() this
-			// probably isn't what you'd want to do in production, but it's convenient when testing.
+
+			// Log full error details server-side for debugging
+			// WHY: Full stack traces are essential for debugging but must stay server-side
+			log({
+				eventName: 'onMessageError',
+				error: error.message,
+				stack: error.stack,
+				connectionId: connection.id,
+			})
+
+			// Send safe, generic error to client
+			// WHY: Stack traces expose internal file paths, library versions, and implementation details
+			// WHY: This information helps attackers map the application structure
+			// SECURITY: Never send stack traces to clients in production
 			this.sendMessage(connection, {
 				type: 'error',
-				error: error.stack,
+				error:
+					'An unexpected error occurred while processing your message. Please try again.',
 			} satisfies ServerMessage)
 		}
 	}
@@ -604,11 +794,41 @@ export class ChatRoom extends Server<Env> {
 		await this.ctx.storage.deleteAll()
 	}
 
-	userLeftNotification(id: string) {
+	async userLeftNotification(id: string) {
+		// Try to get the stable E2EE ID for this user
+		const user = await this.ctx.storage.get<User>(`session-${id}`)
+
+		// SECURITY FIX: Only broadcast E2EE removal for users who were actually joined
+		// WHY: Prevents phantom user removal when User B refreshes before clicking Join
+		// WHAT: Users with joined=false never entered the E2EE group, so no removal needed
+		// IMPACT: Fixes crash where Rust panics trying to remove non-existent user from MLS group
+		if (!user || !user.joined) {
+			console.log(
+				`[E2EE] Skipping userLeft notification for non-joined user: ${id}`
+			)
+			return // Early return - no notification sent
+		}
+
+		// VALIDATION: Only send E2EE notifications if user has e2eeId
+		// WHY: User may have joined without E2EE enabled (different browser, disabled feature)
+		// WHAT: Check for e2eeId presence before broadcasting to E2EE layer
+		// FALLBACK: If no e2eeId, user wasn't in E2EE group anyway
+		if (!user.e2eeId) {
+			console.log(
+				`[E2EE] User ${id} joined but has no e2eeId - E2EE not enabled for this user`
+			)
+			return // Early return - no E2EE state to clean up
+		}
+
+		const notificationId = user.e2eeId // Use stable E2EE ID (never connection ID)
+
 		this.broadcastMessage({
 			type: 'userLeftNotification',
-			id,
+			id: notificationId,
 		})
+
+		// Clean up e2ee mapping
+		await this.ctx.storage.delete(`e2ee-mapping-${user.e2eeId}`)
 	}
 
 	async cleanupOldConnections() {
@@ -625,7 +845,7 @@ export class ChatRoom extends Server<Env> {
 				`heartbeat-${connectionId}`
 			)
 			if (heartbeat === undefined || heartbeat + alarmInterval < now) {
-				this.userLeftNotification(connectionId)
+				await this.userLeftNotification(connectionId)
 				removedUsers++
 				await this.ctx.storage.delete(key).catch(() => {
 					console.warn(

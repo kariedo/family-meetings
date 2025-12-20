@@ -29,7 +29,7 @@
 
 	* {
 		outline-offset: 0.25rem;
-		outline-color: theme('colors.orange[500]');
+		outline-color: theme('colors.mocha[500]');
 	}
 }
 
@@ -39,28 +39,28 @@
 			drop-shadow(0 0 4px theme('colors.zinc[800]'));
 	}
 
-	.orange-glow-text {
+	.mocha-glow-text {
 		text-shadow:
-			0px 0px 2px theme('colors.orange[300]'),
-			0px 0px 4px theme('colors.orange[300]'),
-			0px 0px 8px theme('colors.orange[300]'),
-			0px 0px 12px theme('colors.orange[300]'),
-			0px 0px 16px theme('colors.orange[300]'),
-			0px 0px 24px theme('colors.orange[300]'),
-			0px 0px 32px theme('colors.orange[300]');
+			0px 0px 2px theme('colors.mocha[400]'),
+			0px 0px 4px theme('colors.mocha[400]'),
+			0px 0px 8px theme('colors.mocha[400]'),
+			0px 0px 12px theme('colors.mocha[400]'),
+			0px 0px 16px theme('colors.mocha[400]'),
+			0px 0px 24px theme('colors.mocha[400]'),
+			0px 0px 32px theme('colors.mocha[400]');
 	}
 
-	.orange-glow-box {
+	.mocha-glow-box {
 		box-shadow:
-			0px 0px 2px theme('colors.orange[300]'),
-			0px 0px 4px theme('colors.orange[300]'),
-			0px 0px 8px theme('colors.orange[300]'),
-			0px 0px 12px theme('colors.orange[300]'),
-			0px 0px 16px theme('colors.orange[300]'),
-			0px 0px 24px theme('colors.orange[300]'),
-			0px 0px 32px theme('colors.orange[300]'),
-			0px 0px 64px theme('colors.orange[300]'),
-			0px 0px 128px theme('colors.orange[300]');
+			0px 0px 2px theme('colors.mocha[400]'),
+			0px 0px 4px theme('colors.mocha[400]'),
+			0px 0px 8px theme('colors.mocha[400]'),
+			0px 0px 12px theme('colors.mocha[400]'),
+			0px 0px 16px theme('colors.mocha[400]'),
+			0px 0px 24px theme('colors.mocha[400]'),
+			0px 0px 32px theme('colors.mocha[400]'),
+			0px 0px 64px theme('colors.mocha[400]'),
+			0px 0px 128px theme('colors.mocha[400]');
 	}
 
 	.text-shadow {

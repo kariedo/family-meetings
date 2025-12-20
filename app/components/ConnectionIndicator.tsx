@@ -12,13 +12,20 @@ export function getConnectionQuality(packetLoss: number): ConnectionQuality {
 	return 'healthy'
 }
 
+const connectionMessages = {
+	healthy: 'Злучэнне стабільнае',
+	tolerable: 'Злучэнне прымальнае',
+	unhealthy: 'Злучэнне нестабільнае',
+	bad: 'Злучэнне дрэннае',
+}
+
 export function ConnectionIndicator(props: { quality: ConnectionQuality }) {
 	const [open, setOpen] = useState(false)
 	return (
 		<Tooltip
 			open={open}
 			onOpenChange={setOpen}
-			content={`Connection is ${props.quality}`}
+			content={connectionMessages[props.quality]}
 		>
 			<button onClick={() => setOpen(!open)}>
 				<Icon

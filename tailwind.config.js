@@ -3,6 +3,15 @@ module.exports = {
 	content: ['./app/**/*.{js,jsx,ts,tsx}'],
 	theme: {
 		extend: {
+			colors: {
+				mocha: {
+					400: '#B89380', // Lighter variant
+					500: '#A47764', // Mocha Mousse base
+					600: '#8F6657', // Darker variant
+					700: '#7A564A', // Even darker for active states
+					800: '#65463D', // Darkest for active states
+				},
+			},
 			keyframes: {
 				fadeIn: {
 					from: {

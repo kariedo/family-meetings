@@ -1,6 +1,6 @@
 # Rust WASM Module End-to-end Encryption
 
-This crate provides an interface for Orange Meets end-to-end encryption functionality. The entrypoint can be found in [`e2ee.ts`](app/utils/e2ee.ts).
+This crate provides an interface for Family Meetings end-to-end encryption functionality. The entrypoint can be found in [`e2ee.ts`](app/utils/e2ee.ts).
 
 ## How to build
 

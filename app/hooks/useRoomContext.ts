@@ -11,6 +11,7 @@ export type RoomContextType = {
 	userDirectoryUrl?: string
 	joined: boolean
 	setJoined: Dispatch<SetStateAction<boolean>>
+	layoutMode: 'grid' | 'presentation'
 	pinnedTileIds: string[]
 	setPinnedTileIds: Dispatch<SetStateAction<string[]>>
 	showDebugInfo: boolean
@@ -27,11 +28,22 @@ export type RoomContextType = {
 	simulcastEnabled: boolean
 	e2eeSafetyNumber?: string
 	e2eeOnJoin: (firstUser: boolean) => void
+	e2eeJoinState?: 'waiting' | 'joining' | 'joined' | 'error'
+	// E2EE recovery state and controls
+	// WHY NEEDED: Components need access to trigger manual recovery
+	// WHAT THEY DO:
+	//   - e2eeStatus: Shows current encryption state ('failed' triggers recovery UI)
+	//   - e2eeRecoveryAttempts: Shows how many times recovery was attempted
+	//   - resetE2EESession: Function to manually reset and rejoin E2EE group
+	e2eeStatus?: 'active' | 'recovering' | 'failed' | 'disabled'
+	e2eeRecoveryAttempts?: number
+	resetE2EESession?: () => Promise<void>
 	pushedTracks: {
 		video?: string
 		audio?: string
 		screenshare?: string
 	}
+	retryConnection: () => void
 }
 
 export function useRoomContext() {

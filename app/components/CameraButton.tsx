@@ -1,8 +1,9 @@
 import { VisuallyHidden } from '@radix-ui/react-visually-hidden'
 import type { FC } from 'react'
+import { useTranslation } from 'react-i18next'
 import { useKey } from 'react-use'
+import { useDeviceErrorMessage } from '~/hooks/useDeviceErrorMessage'
 import { useRoomContext } from '~/hooks/useRoomContext'
-import { errorMessageMap } from '~/hooks/useUserMedia'
 import { metaKey } from '~/utils/metaKey'
 import type { ButtonProps } from './Button'
 import { Button } from './Button'
@@ -10,6 +11,7 @@ import { Icon } from './Icon/Icon'
 import { Tooltip } from './Tooltip'
 
 export const CameraButton: FC<ButtonProps> = ({ onClick, ...rest }) => {
+	const { t } = useTranslation('components')
 	const {
 		audioOnlyMode,
 		setAudioOnlyMode,
@@ -33,15 +35,18 @@ export const CameraButton: FC<ButtonProps> = ({ onClick, ...rest }) => {
 		return false
 	}, toggle)
 
+	const getErrorMessage = useDeviceErrorMessage()
 	const videoUnavailableMessage = videoUnavailableReason
-		? errorMessageMap[videoUnavailableReason]
+		? getErrorMessage(videoUnavailableReason)
 		: null
 
 	return (
 		<Tooltip
 			content={
 				videoUnavailableMessage ??
-				`Turn camera ${videoEnabled ? 'off' : 'on'} (${metaKey}E)`
+				t(videoEnabled ? 'controls.turnCameraOff' : 'controls.turnCameraOn', {
+					shortcut: `${metaKey}E`,
+				})
 			}
 		>
 			<Button
@@ -57,7 +62,12 @@ export const CameraButton: FC<ButtonProps> = ({ onClick, ...rest }) => {
 				{...rest}
 			>
 				<VisuallyHidden>
-					{videoEnabled ? 'Turn camera off' : 'Turn camera on'}
+					{t(
+						videoEnabled ? 'controls.turnCameraOff' : 'controls.turnCameraOn',
+						{
+							shortcut: `${metaKey}E`,
+						}
+					)}
 				</VisuallyHidden>
 				<Icon type={videoEnabled ? 'videoOn' : 'videoOff'} />
 			</Button>
